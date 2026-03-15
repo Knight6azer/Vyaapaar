@@ -1,10 +1,13 @@
-"""02_Analytics.py — BGAI Advanced Analytics"""
+"""
+02_Analytics.py — BGAI Advanced Analytics
+=========================================
+Provides deep-dive visualization tools, multi-dimensional filters,
+and data export capabilities for business intelligence.
+"""
 import io
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import plotly.figure_factory as ff
-import numpy as np
 from backend import database, crud
 
 # ── Auth Guard ──────────────────────────────────────────────────────────────
@@ -13,7 +16,7 @@ if not st.session_state.get("authentication_status"):
     st.stop()
 
 st.title("📈 Analytics")
-st.caption("Multi-dimensional visualization of your business data.")
+st.caption("Multi-dimensional visualization and deep-dive exploration of your data.")
 
 user_id = st.session_state["user"]["id"]
 db = database.SessionLocal()
@@ -23,7 +26,7 @@ finally:
     db.close()
 
 if not raw_data:
-    st.info("💡 No data yet. Go to **Integrations → Generate Demo Data** to populate the system.")
+    st.info("💡 No data available yet. Please generate or upload data in the **Integrations** page.")
     st.stop()
 
 # ── Build DataFrame ──────────────────────────────────────────────────────────
@@ -65,17 +68,21 @@ if isinstance(date_range, (list, tuple)) and len(date_range) == 2:
         (df_f["timestamp"].dt.date <= date_range[1])
     ]
 
-st.markdown(f"**{len(df_f)} records** matching current filters.")
+# ── Export & Stats ───────────────────────────────────────────────────────────
+c_stat, c_dl = st.columns([2, 1])
+with c_stat:
+    st.markdown(f"**{len(df_f)}** records match your current filters.")
 
-# ── Download ─────────────────────────────────────────────────────────────────
-csv_buffer = io.StringIO()
-df_f.to_csv(csv_buffer, index=False)
-st.download_button(
-    "⬇ Download Filtered Data (CSV)",
-    data=csv_buffer.getvalue(),
-    file_name="bgai_analytics_export.csv",
-    mime="text/csv",
-)
+with c_dl:
+    csv_buffer = io.StringIO()
+    df_f.to_csv(csv_buffer, index=False)
+    st.download_button(
+        "⬇ CSV Export",
+        data=csv_buffer.getvalue(),
+        file_name="bgai_analytics_export.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
 
 st.divider()
 
@@ -92,7 +99,7 @@ col1, col2 = st.columns(2)
 
 with col1:
     st.markdown("#### 🥧 Records by Type")
-    fig1 = px.pie(df_f, names="data_type", color_discrete_sequence=COLORS, hole=0.42)
+    fig1 = px.pie(df_f, names="data_type", color_discrete_sequence=COLORS, hole=0.5)
     fig1.update_layout(**PLOTLY_LAYOUT)
     st.plotly_chart(fig1, use_container_width=True)
 
@@ -100,7 +107,7 @@ with col2:
     st.markdown("#### 📅 Upload Timeline")
     daily = df_f.set_index("timestamp").resample("D")["id"].count().reset_index()
     daily.columns = ["date", "count"]
-    fig2 = px.area(daily, x="date", y="count", color_discrete_sequence=["#8b5cf6"])
+    fig2 = px.area(daily, x="date", y="count", color_discrete_sequence=["#38bdf8"])
     fig2.update_layout(**PLOTLY_LAYOUT)
     st.plotly_chart(fig2, use_container_width=True)
 
@@ -112,7 +119,7 @@ with col3:
         reg_df = df_f.groupby("region")["value"].sum().reset_index()
         fig3 = px.bar(
             reg_df, x="region", y="value", color="region",
-            color_discrete_sequence=COLORS,
+            color_discrete_sequence=px.colors.sequential.Plotly3,
             labels={"value": "Total Value ($)"},
         )
         fig3.update_layout(**PLOTLY_LAYOUT, showlegend=False)
@@ -125,7 +132,7 @@ with col4:
     if df_f["value"].sum() > 0:
         fig4 = px.box(
             df_f, x="data_type", y="value", color="data_type",
-            color_discrete_sequence=COLORS,
+            color_discrete_sequence=px.colors.multivariate.Prism,
             labels={"value": "Value ($)"},
         )
         fig4.update_layout(**PLOTLY_LAYOUT, showlegend=False)
@@ -145,18 +152,18 @@ st.dataframe(stats_df, use_container_width=True, hide_index=True)
 
 st.divider()
 
-# ── Deep Dive ─────────────────────────────────────────────────────────────────
+# ── Record Deep Dive ───────────────────────────────────────────────────────────
 with st.expander("🔬 Record Deep Dive"):
-    selected_id = st.selectbox("Select Record ID", df_f["id"].tolist())
+    selected_id = st.selectbox("Select Record ID to Inspect", df_f["id"].tolist())
     if selected_id:
         rec_raw = next((r for r in raw_data if r.id == selected_id), None)
         if rec_raw:
             col_l, col_r = st.columns(2)
             with col_l:
-                st.write(f"**Type:** {rec_raw.data_type}")
+                st.write(f"**Data Type:** {rec_raw.data_type}")
                 st.write(f"**Timestamp:** {rec_raw.timestamp.strftime('%Y-%m-%d %H:%M')}")
             with col_r:
                 st.write(f"**Region:** {rec_raw.data.get('region','—') if isinstance(rec_raw.data, dict) else '—'}")
                 st.write(f"**Value:** ${rec_raw.data.get('value',0):,.2f}" if isinstance(rec_raw.data, dict) else "**Value:** —")
-            st.markdown("**Raw JSON:**")
+            st.markdown("**Structured Data Payload:**")
             st.json(rec_raw.data)
