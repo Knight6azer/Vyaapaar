@@ -5,6 +5,24 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [3.1.0] — March 2026
+
+### ✨ Added
+- **Premium UI Overhaul**: Full Glassmorphism design system implemented across all modules.
+- **Architectural Documentation**: Comprehensive Architecture and Data Governance sections in README.
+- **Code Standardization**: Professional docstrings and explicit type hints added to all backend and frontend modules.
+- **Enhanced Dashboard**: Real-time health monitoring with SVG/CSS-driven status cards.
+- **Deep Analytics**: JSON structural inspector added to Analytics for low-level data auditing.
+- **CRM Audit**: Integrated deletion audit logs and regional segmentation analytics.
+- **Security Guard**: Enhanced password validation logic with specific requirement feedback.
+
+### 🛠 Changed
+- **Performance Optimization**: `get_user_stats` refactored to use database-level aggregation (SQLAlchemy `func.count/avg`).
+- **Standardization**: Unified the Plotly theme engine for consistent visual branding across Analytics, Predictions, and History.
+- **Stability**: Improved error handling for malformed JSON inputs and empty dataset states.
+
+---
+
 ## [3.0.0] — March 2026
 
 ### ✨ Added
