@@ -1,6 +1,10 @@
-"""04_CRM.py — BGAI Customer Relationship / Data Management"""
+"""
+04_CRM.py — BGAI Customer Relationship / Data Management
+========================================================
+Centralized interface for managing structured business data,
+supporting entry, filtering, auditing, and deletion of records.
+"""
 import io
-import json
 import streamlit as st
 import pandas as pd
 from datetime import datetime
@@ -11,8 +15,8 @@ if not st.session_state.get("authentication_status"):
     st.warning("🔒 Please login from the main page.")
     st.stop()
 
-st.title("📂 CRM — Business Data Manager")
-st.caption("Add, view, filter, edit and export your structured business records.")
+st.title("📂 CRM — Data Manager")
+st.caption("Manage, audit, and export your business records and customer data structures.")
 
 user_id = st.session_state["user"]["id"]
 db = database.SessionLocal()
@@ -21,119 +25,99 @@ try:
 finally:
     db.close()
 
-tab1, tab2 = st.tabs(["📋  View & Manage", "➕  Add Record"])
+tab_v, tab_a = st.tabs(["📋  Inventory & Management", "➕  Manual Data Entry"])
 
-# ───────────────────────────────────────── TAB 1
-with tab1:
+# ── View & Manage Tab ────────────────────────────────────────────────────────
+with tab_v:
     if not all_data:
-        st.info("💡 No records yet. Switch to 'Add Record' or use Integrations → Generate Demo Data.")
+        st.info("💡 Your data vault is empty. Use the 'Add Record' tab to manually enter data or the 'Integrations' page for batch generation.")
     else:
-        # Summary cards
-        total_value = sum(
-            float(r.data.get("value", 0)) for r in all_data if isinstance(r.data, dict)
-        )
+        # KPI Bar
+        total_val = sum(float(r.data.get("value", 0)) for r in all_data if isinstance(r.data, dict))
         k1, k2, k3 = st.columns(3)
-        k1.metric("Total Records", len(all_data))
-        k2.metric("Total Value ($)", f"${total_value:,.0f}")
-        k3.metric("Types", len(set(r.data_type for r in all_data)))
+        k1.metric("Total Records", f"{len(all_data):,}")
+        k2.metric("Portfolio Value", f"${total_val:,.2f}")
+        k3.metric("Data Diversity", f"{len(set(r.data_type for r in all_data))} Types")
 
         st.divider()
 
-        # Filter bar
-        col_f1, col_f2, col_f3 = st.columns([2, 2, 1])
-        with col_f1:
-            type_opts = ["All"] + sorted(set(r.data_type for r in all_data))
-            sel_type  = st.selectbox("Filter Type", type_opts, key="crm_type_filter")
-        with col_f2:
-            region_opts = ["All"] + sorted(set(
-                r.data.get("region", "Unknown")
-                for r in all_data if isinstance(r.data, dict)
-            ))
-            sel_region = st.selectbox("Filter Region", region_opts, key="crm_region_filter")
-
-        # Apply filter
+        # Filtration Logic
+        f1, f2, f3 = st.columns([2, 2, 1])
+        with f1:
+            type_f = st.selectbox("Category Filter", ["All"] + sorted(list(set(r.data_type for r in all_data))))
+        with f2:
+            reg_f = st.selectbox("Regional Filter", ["All"] + sorted(list(set(r.data.get("region", "N/A") for r in all_data if isinstance(r.data, dict)))))
+        
         filtered = all_data
-        if sel_type != "All":
-            filtered = [r for r in filtered if r.data_type == sel_type]
-        if sel_region != "All":
-            filtered = [r for r in filtered if isinstance(r.data, dict) and r.data.get("region") == sel_region]
+        if type_f != "All":
+            filtered = [r for r in filtered if r.data_type == type_f]
+        if reg_f != "All":
+            filtered = [r for r in filtered if isinstance(r.data, dict) and r.data.get("region") == reg_f]
 
-        # Build display DataFrame
-        rows = []
-        for item in filtered:
-            d = item.data if isinstance(item.data, dict) else {}
-            rows.append({
-                "ID":        item.id,
-                "Type":      item.data_type,
-                "Region":    d.get("region", "—"),
-                "Value ($)": float(d.get("value", 0)),
-                "Date":      d.get("date", "—"),
-                "Notes":     d.get("notes", "—"),
-                "Added":     item.timestamp.strftime("%b %d, %Y"),
+        # Table Construction
+        table_rows = []
+        for r in filtered:
+            payload = r.data if isinstance(r.data, dict) else {}
+            table_rows.append({
+                "Record ID": r.id,
+                "Category": r.data_type,
+                "Region": payload.get("region", "—"),
+                "Financial Value": f"${float(payload.get('value', 0)):,.2f}",
+                "Reference Date": payload.get("date", "—"),
+                "Captured At": r.timestamp.strftime("%Y-%m-%d %H:%M")
             })
-        df_display = pd.DataFrame(rows)
+        
+        df_inv = pd.DataFrame(table_rows)
+        
+        col_title, col_ex = st.columns([3, 1])
+        with col_title: st.markdown(f"**{len(filtered)}** records identified.")
+        with col_ex:
+            csv_data = df_inv.to_csv(index=False).encode('utf-8')
+            st.download_button("⬇ Download Dataset", data=csv_data, file_name="bgai_crm_export.csv", mime="text/csv", use_container_width=True)
 
-        # CSV download
-        csv_buf = io.StringIO()
-        df_display.to_csv(csv_buf, index=False)
-        st.download_button(
-            "⬇ Export to CSV",
-            data=csv_buf.getvalue(),
-            file_name="bgai_crm_export.csv",
-            mime="text/csv",
-        )
+        st.dataframe(df_inv, use_container_width=True, hide_index=True)
 
-        st.dataframe(df_display, use_container_width=True, hide_index=True)
+        # Deletion Audit
+        with st.expander("⚠️ Data Audit & Deletion"):
+            st.warning("Warning: Deletion is permanent and affects model training history.")
+            target_id = st.selectbox("Select Record ID to Purge", [r["Record ID"] for r in table_rows])
+            if st.button("Purge Selected Record", use_container_width=True):
+                db_del = database.SessionLocal()
+                try:
+                    if crud.delete_business_data(db_del, target_id, user_id):
+                        st.success(f"Record {target_id} purged.")
+                        st.rerun()
+                finally: db_del.close()
 
-        # Per-record delete
-        st.divider()
-        st.markdown("#### 🗑 Delete a Record")
-        if rows:
-            del_id = st.selectbox("Select Record ID to Delete", [r["ID"] for r in rows])
-            if st.button("Delete Record", type="secondary"):
-                db2 = database.SessionLocal()
-                success = crud.delete_business_data(db2, del_id, user_id)
-                db2.close()
-                if success:
-                    st.success(f"Record #{del_id} deleted.")
-                    st.rerun()
-                else:
-                    st.error("Could not delete — record not found.")
-
-
-# ───────────────────────────────────────── TAB 2
-with tab2:
-    st.markdown("#### Add New Business Record")
-    with st.form("data_entry_form", clear_on_submit=True):
-        col_a, col_b = st.columns(2)
-        with col_a:
-            data_type = st.selectbox("Data Type", ["Sales", "Marketing", "Customer Feedback", "Operational", "HR", "Finance"])
-            region    = st.selectbox("Region", ["North", "South", "East", "West", "International"])
-        with col_b:
-            val  = st.number_input("Value ($)", min_value=0.0, step=100.0, value=1000.0)
-            date = st.date_input("Date", datetime.now())
-
-        notes = st.text_area("Notes / Description", placeholder="Quarterly review data…")
-        submitted = st.form_submit_button("💾 Save Record", use_container_width=True)
-
-        if submitted:
+# ── Add Record Tab ───────────────────────────────────────────────────────────
+with tab_a:
+    st.markdown("### Manual Record Creation")
+    st.caption("Enter individual data points directly into the BGAI database.")
+    
+    with st.form("crm_manual_entry", clear_on_submit=True):
+        f_col1, f_col2 = st.columns(2)
+        with f_col1:
+            n_type = st.selectbox("Data Category", ["Sales", "Marketing", "Transactional", "Support", "HR", "Finance"])
+            n_reg  = st.selectbox("Target Region", ["Domestic-North", "Domestic-South", "Domestic-East", "Domestic-West", "Overseas"])
+        with f_col2:
+            n_val  = st.number_input("Numerical Value (USD)", min_value=0.0, value=1500.0, step=50.0)
+            n_date = st.date_input("Entry Date", datetime.now())
+        
+        n_notes = st.text_area("Record Description / Metadata", placeholder="Describe the business context for this record...")
+        
+        if st.form_submit_button("💾 Commit Record to Database", use_container_width=True):
+            payload = {
+                "region": n_reg,
+                "value": n_val,
+                "date": str(n_date),
+                "notes": n_notes,
+                "values": [{"date": str(n_date), "value": n_val}]
+            }
+            db_add = database.SessionLocal()
             try:
-                structured = {
-                    "region": region,
-                    "value":  val,
-                    "date":   str(date),
-                    "notes":  notes,
-                    "values": [{"date": str(date), "value": val}],
-                }
-                new_data_obj = schemas.BusinessDataCreate(
-                    data_type=data_type,
-                    data=structured,
-                    description=notes[:100] if notes else "",
-                )
-                db3 = database.SessionLocal()
-                crud.create_business_data(db3, new_data_obj, user_id)
-                db3.close()
-                st.success("✅ Record saved successfully!")
+                crud.create_business_data(db_add, schemas.BusinessDataCreate(data_type=n_type, data=payload, description=n_notes[:80]), user_id)
+                st.success("Record successfully committed.")
                 st.rerun()
-            except Exception as exc:
-                st.error(f"Error: {exc}")
+            except Exception as e:
+                st.error(f"Database Error: {e}")
+            finally: db_add.close()
