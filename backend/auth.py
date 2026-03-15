@@ -10,8 +10,9 @@ Version: 3.0.0
 
 import os
 import re
+import logging
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Tuple, List
 
 from dotenv import load_dotenv
 from jose import JWTError, jwt
@@ -22,18 +23,20 @@ from sqlalchemy.orm import Session
 
 from . import database, models, schemas
 
-# Load environment variables from .env (if present)
+# Setup logger for security events
+logger = logging.getLogger("bgai.auth")
+
+# Load environment variables from .env
 load_dotenv()
 
 # ---------------------------------------------------------------------------
-# Configuration  — SECRET_KEY is read from the environment; a development
-# fallback is provided but a warning is printed in production contexts.
+# Configuration
 # ---------------------------------------------------------------------------
 SECRET_KEY = os.getenv(
     "BGAI_SECRET_KEY",
     "CHANGE_THIS_IN_PRODUCTION_c6d4e8f1a2b3c4d5e6f7a8b9c0d1e2f3"
 )
-ALGORITHM                 = "HS256"
+ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 480   # 8 hours
 
 if SECRET_KEY.startswith("CHANGE_THIS"):
@@ -44,7 +47,7 @@ if SECRET_KEY.startswith("CHANGE_THIS"):
         stacklevel=1,
     )
 
-pwd_context   = CryptContext(schemes=["pbkdf2_sha256", "bcrypt"], deprecated="auto")
+pwd_context = CryptContext(schemes=["pbkdf2_sha256", "bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 
@@ -53,39 +56,62 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 # ---------------------------------------------------------------------------
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Return True if *plain_password* matches the stored hash."""
+    """
+    Verify a plain text password against a hashed version.
+
+    Args:
+        plain_password (str): The raw password to check.
+        hashed_password (str): The stored hash to compare against.
+
+    Returns:
+        bool: True if passwords match, False otherwise.
+    """
     return pwd_context.verify(plain_password, hashed_password)
 
 
 def get_password_hash(password: str) -> str:
-    """Return a salted PBKDF2 / bcrypt hash of *password*."""
+    """
+    Generate a secure hash from a plain text password.
+
+    Args:
+        password (str): The raw password to hash.
+
+    Returns:
+        str: The hashed password string.
+    """
     return pwd_context.hash(password)
 
 
-def validate_password_strength(password: str) -> tuple[bool, str]:
+def validate_password_strength(password: str) -> Tuple[bool, str]:
     """
     Validate password strength against minimum security requirements.
 
-    Rules
-    -----
-    * At least 8 characters
-    * At least one uppercase letter
-    * At least one digit
-    * At least one special character
+    Requirements:
+    - Minimum 8 characters.
+    - At least one uppercase letter.
+    - At least one digit.
+    - At least one special character.
 
-    Returns
-    -------
-    (is_valid : bool, message : str)
+    Args:
+        password (str): The password to validate.
+
+    Returns:
+        Tuple[bool, str]: A tuple containing validity (bool) and a feedback message (str).
     """
+    missing = []
     if len(password) < 8:
-        return False, "Password must be at least 8 characters long."
+        missing.append("at least 8 characters")
     if not re.search(r"[A-Z]", password):
-        return False, "Password must contain at least one uppercase letter."
+        missing.append("one uppercase letter")
     if not re.search(r"\d", password):
-        return False, "Password must contain at least one digit."
+        missing.append("one digit")
     if not re.search(r"[!@#$%^&*(),.?\":{}|<>_\-]", password):
-        return False, "Password must contain at least one special character (!@#$%…)."
-    return True, "Password is strong."
+        missing.append("one special character")
+
+    if not missing:
+        return True, "Password is strong."
+    
+    return False, f"Password must contain: {', '.join(missing)}."
 
 
 # ---------------------------------------------------------------------------
