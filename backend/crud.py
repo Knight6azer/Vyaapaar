@@ -9,9 +9,10 @@ Version: 3.0.0
 """
 
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from . import models, schemas, auth
 
@@ -21,17 +22,44 @@ from . import models, schemas, auth
 # ---------------------------------------------------------------------------
 
 def get_user_by_email(db: Session, email: str) -> Optional[models.User]:
-    """Return the User row matching *email*, or None."""
+    """
+    Retrieve a user from the database by their email address.
+
+    Args:
+        db (Session): The database session.
+        email (str): The email address to look up.
+
+    Returns:
+        Optional[models.User]: The user object if found, else None.
+    """
     return db.query(models.User).filter(models.User.email == email).first()
 
 
 def get_user_by_id(db: Session, user_id: int) -> Optional[models.User]:
-    """Return the User row matching *user_id*, or None."""
+    """
+    Retrieve a user from the database by their unique ID.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The ID of the user to look up.
+
+    Returns:
+        Optional[models.User]: The user object if found, else None.
+    """
     return db.query(models.User).filter(models.User.id == user_id).first()
 
 
 def create_user(db: Session, user: schemas.UserCreate) -> models.User:
-    """Hash password and persist a new User record."""
+    """
+    Create a new user in the database.
+
+    Args:
+        db (Session): The database session.
+        user (schemas.UserCreate): The user creation data.
+
+    Returns:
+        models.User: The newly created user object.
+    """
     hashed_pw = auth.get_password_hash(user.password)
     db_user = models.User(
         email=user.email,
@@ -46,7 +74,17 @@ def create_user(db: Session, user: schemas.UserCreate) -> models.User:
 
 
 def update_user(db: Session, user_id: int, updates: schemas.UserUpdate) -> Optional[models.User]:
-    """Partially update a User's public profile fields."""
+    """
+    Update a user's profile information.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The ID of the user to update.
+        updates (schemas.UserUpdate): The data to update.
+
+    Returns:
+        Optional[models.User]: The updated user object if found, else None.
+    """
     db_user = get_user_by_id(db, user_id)
     if not db_user:
         return None
@@ -61,7 +99,13 @@ def update_user(db: Session, user_id: int, updates: schemas.UserUpdate) -> Optio
 
 
 def update_last_login(db: Session, user_id: int) -> None:
-    """Stamp the last_login timestamp for a user after successful authentication."""
+    """
+    Update the last login timestamp for a user.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The ID of the user.
+    """
     db_user = get_user_by_id(db, user_id)
     if db_user:
         db_user.last_login = datetime.utcnow()
@@ -69,7 +113,17 @@ def update_last_login(db: Session, user_id: int) -> None:
 
 
 def change_password(db: Session, user_id: int, new_password: str) -> bool:
-    """Hash and store a new password. Returns True on success."""
+    """
+    Update a user's password.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The ID of the user.
+        new_password (str): The new plain text password.
+
+    Returns:
+        bool: True if password was changed, False if user not found.
+    """
     db_user = get_user_by_id(db, user_id)
     if not db_user:
         return False
@@ -86,7 +140,17 @@ def change_password(db: Session, user_id: int, new_password: str) -> bool:
 def create_business_data(
     db: Session, data: schemas.BusinessDataCreate, user_id: int
 ) -> models.BusinessData:
-    """Persist a new BusinessData record for *user_id*."""
+    """
+    Add a new business data record for a user.
+
+    Args:
+        db (Session): The database session.
+        data (schemas.BusinessDataCreate): The data record to add.
+        user_id (int): The ID of the owner user.
+
+    Returns:
+        models.BusinessData: The created data record.
+    """
     db_data = models.BusinessData(
         data_type=data.data_type,
         data=data.data,
@@ -100,7 +164,16 @@ def create_business_data(
 
 
 def get_business_data(db: Session, user_id: int) -> List[models.BusinessData]:
-    """Return all BusinessData records for *user_id*, newest first."""
+    """
+    Retrieve all business data records for a specific user.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The owner user ID.
+
+    Returns:
+        List[models.BusinessData]: A list of business data records.
+    """
     return (
         db.query(models.BusinessData)
         .filter(models.BusinessData.user_id == user_id)
@@ -112,7 +185,17 @@ def get_business_data(db: Session, user_id: int) -> List[models.BusinessData]:
 def get_business_data_by_type(
     db: Session, user_id: int, data_type: str
 ) -> List[models.BusinessData]:
-    """Filter business data by type (e.g. 'Sales')."""
+    """
+    Filter a user's business data by its type.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The owner user ID.
+        data_type (str): The type of data to filter by.
+
+    Returns:
+        List[models.BusinessData]: A list of filtered data records.
+    """
     return (
         db.query(models.BusinessData)
         .filter(
@@ -125,7 +208,17 @@ def get_business_data_by_type(
 
 
 def delete_business_data(db: Session, record_id: int, user_id: int) -> bool:
-    """Delete a single BusinessData record owned by *user_id*. Returns True if deleted."""
+    """
+    Delete a specific business data record.
+
+    Args:
+        db (Session): The database session.
+        record_id (int): The ID of the record to delete.
+        user_id (int): The ID of the owner user (for security).
+
+    Returns:
+        bool: True if deleted, False if not found or unauthorized.
+    """
     record = (
         db.query(models.BusinessData)
         .filter(models.BusinessData.id == record_id, models.BusinessData.user_id == user_id)
@@ -139,7 +232,16 @@ def delete_business_data(db: Session, record_id: int, user_id: int) -> bool:
 
 
 def delete_all_user_data(db: Session, user_id: int) -> int:
-    """Delete all BusinessData for *user_id*. Returns count of deleted rows."""
+    """
+    Delete all business records associated with a user.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The user ID.
+
+    Returns:
+        int: The number of records deleted.
+    """
     count = (
         db.query(models.BusinessData)
         .filter(models.BusinessData.user_id == user_id)
@@ -156,10 +258,21 @@ def delete_all_user_data(db: Session, user_id: int) -> int:
 def create_prediction(
     db: Session,
     prediction: schemas.PredictionCreate,
-    result: dict,
+    result: Dict[str, Any],
     user_id: int,
 ) -> models.Prediction:
-    """Persist a Prediction record with the ML engine output."""
+    """
+    Store an ML prediction result in the database.
+
+    Args:
+        db (Session): The database session.
+        prediction (schemas.PredictionCreate): Input metadata.
+        result (Dict[str, Any]): The output from the ML engine.
+        user_id (int): The ID of the owner user.
+
+    Returns:
+        models.Prediction: The stored prediction object.
+    """
     metrics = result.get("metrics", {})
     db_pred = models.Prediction(
         name=prediction.name,
@@ -178,7 +291,16 @@ def create_prediction(
 
 
 def get_predictions(db: Session, user_id: int) -> List[models.Prediction]:
-    """Return all predictions for *user_id*, newest first."""
+    """
+    Retrieve all predictions for a user.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The owner user ID.
+
+    Returns:
+        List[models.Prediction]: A list of predictions.
+    """
     return (
         db.query(models.Prediction)
         .filter(models.Prediction.user_id == user_id)
@@ -190,7 +312,17 @@ def get_predictions(db: Session, user_id: int) -> List[models.Prediction]:
 def get_predictions_filtered(
     db: Session, user_id: int, status: Optional[str] = None
 ) -> List[models.Prediction]:
-    """Return predictions optionally filtered by *status*."""
+    """
+    Retrieve predictions filtered by status.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The owner user ID.
+        status (Optional[str]): Status to filter by ('completed', 'failed').
+
+    Returns:
+        List[models.Prediction]: A list of filtered predictions.
+    """
     q = db.query(models.Prediction).filter(models.Prediction.user_id == user_id)
     if status:
         q = q.filter(models.Prediction.status == status)
@@ -198,7 +330,17 @@ def get_predictions_filtered(
 
 
 def delete_prediction(db: Session, pred_id: int, user_id: int) -> bool:
-    """Delete a Prediction record owned by *user_id*."""
+    """
+    Delete a specific prediction record.
+
+    Args:
+        db (Session): The database session.
+        pred_id (int): The prediction ID.
+        user_id (int): The owner user ID.
+
+    Returns:
+        bool: True if deleted, False otherwise.
+    """
     record = (
         db.query(models.Prediction)
         .filter(models.Prediction.id == pred_id, models.Prediction.user_id == user_id)
@@ -216,7 +358,17 @@ def delete_prediction(db: Session, pred_id: int, user_id: int) -> bool:
 # ---------------------------------------------------------------------------
 
 def create_feedback(db: Session, feedback: schemas.FeedbackCreate, user_id: int) -> models.Feedback:
-    """Persist a user feedback entry."""
+    """
+    Store user feedback in the database.
+
+    Args:
+        db (Session): The database session.
+        feedback (schemas.FeedbackCreate): The feedback content.
+        user_id (int): The submitting user ID.
+
+    Returns:
+        models.Feedback: The stored feedback record.
+    """
     db_fb = models.Feedback(**feedback.model_dump(), user_id=user_id)
     db.add(db_fb)
     db.commit()
@@ -229,7 +381,16 @@ def create_feedback(db: Session, feedback: schemas.FeedbackCreate, user_id: int)
 # ---------------------------------------------------------------------------
 
 def get_integrations(db: Session, user_id: int) -> List[models.Integration]:
-    """Return all integrations for *user_id*."""
+    """
+    Retrieve all service integrations for a user.
+
+    Args:
+        db (Session): The database session.
+        user_id (int): The owner user ID.
+
+    Returns:
+        List[models.Integration]: A list of integrations.
+    """
     return (
         db.query(models.Integration)
         .filter(models.Integration.user_id == user_id)
@@ -241,7 +402,17 @@ def get_integrations(db: Session, user_id: int) -> List[models.Integration]:
 def create_integration(
     db: Session, integration: schemas.IntegrationCreate, user_id: int
 ) -> models.Integration:
-    """Persist a new service integration."""
+    """
+    Add a new service integration for a user.
+
+    Args:
+        db (Session): The database session.
+        integration (schemas.IntegrationCreate): Integration metadata.
+        user_id (int): The owner user ID.
+
+    Returns:
+        models.Integration: The created integration record.
+    """
     db_integ = models.Integration(**integration.model_dump(), user_id=user_id)
     db.add(db_integ)
     db.commit()
@@ -250,7 +421,17 @@ def create_integration(
 
 
 def toggle_integration(db: Session, integ_id: int, user_id: int) -> Optional[models.Integration]:
-    """Flip the is_active flag on an integration. Returns the updated record or None."""
+    """
+    Toggle the active status of an integration.
+
+    Args:
+        db (Session): The database session.
+        integ_id (int): The integration ID.
+        user_id (int): The owner user ID.
+
+    Returns:
+        Optional[models.Integration]: The updated record, or None if not found.
+    """
     record = (
         db.query(models.Integration)
         .filter(models.Integration.id == integ_id, models.Integration.user_id == user_id)
@@ -269,22 +450,49 @@ def toggle_integration(db: Session, integ_id: int, user_id: int) -> Optional[mod
 # Aggregated Stats (Dashboard KPIs)
 # ---------------------------------------------------------------------------
 
-def get_user_stats(db: Session, user_id: int) -> dict:
+def get_user_stats(db: Session, user_id: int) -> Dict[str, Any]:
     """
-    Return a dict with aggregated KPI counts for the dashboard summary card.
-    """
-    predictions   = get_predictions(db, user_id)
-    data_records  = get_business_data(db, user_id)
-    integrations  = get_integrations(db, user_id)
+    Calculate and return aggregated KPIs for the user dashboard.
+    Uses optimized database-side counting where possible.
 
-    confidences = [p.confidence for p in predictions if p.confidence is not None]
-    avg_confidence = round(sum(confidences) / len(confidences), 4) if confidences else 0.0
+    Args:
+        db (Session): The database session.
+        user_id (int): The user ID for whom to calculate stats.
+
+    Returns:
+        Dict[str, Any]: A dictionary of dashboard metrics.
+    """
+    # Use func.count() for efficiency instead of loading full object lists
+    total_preds = db.query(func.count(models.Prediction.id)).filter(
+        models.Prediction.user_id == user_id
+    ).scalar() or 0
+
+    total_records = db.query(func.count(models.BusinessData.id)).filter(
+        models.BusinessData.user_id == user_id
+    ).scalar() or 0
+
+    active_integrations = db.query(func.count(models.Integration.id)).filter(
+        models.Integration.user_id == user_id,
+        models.Integration.is_active == True
+    ).scalar() or 0
+
+    avg_conf = db.query(func.avg(models.Prediction.confidence)).filter(
+        models.Prediction.user_id == user_id,
+        models.Prediction.confidence != None
+    ).scalar() or 0.0
+
+    completed_preds = db.query(func.count(models.Prediction.id)).filter(
+        models.Prediction.user_id == user_id,
+        models.Prediction.status == "completed"
+    ).scalar() or 0
+
+    failed_preds = total_preds - completed_preds
 
     return {
-        "total_predictions":     len(predictions),
-        "total_data_records":    len(data_records),
-        "active_integrations":   sum(1 for i in integrations if i.is_active),
-        "avg_confidence":        avg_confidence,
-        "completed_predictions": sum(1 for p in predictions if p.status == "completed"),
-        "failed_predictions":    sum(1 for p in predictions if p.status == "failed"),
+        "total_predictions":     total_preds,
+        "total_data_records":    total_records,
+        "active_integrations":   active_integrations,
+        "avg_confidence":        round(float(avg_conf), 4),
+        "completed_predictions": completed_preds,
+        "failed_predictions":    failed_preds,
     }
