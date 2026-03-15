@@ -1,4 +1,9 @@
-"""05_Integrations.py — BGAI Integration Marketplace"""
+"""
+05_Integrations.py — BGAI Integration Marketplace
+=================================================
+Simulates a connectivity hub for third-party services, providing 
+hooks for data ingestion, alerting, and marketplace expansions.
+"""
 import random
 from datetime import datetime, timedelta
 import streamlit as st
@@ -10,7 +15,7 @@ if not st.session_state.get("authentication_status"):
     st.stop()
 
 st.title("🔌 Integrations")
-st.caption("Connect third-party data sources and manage active service integrations.")
+st.caption("Manage connectivity to external platforms and simulate data flows in real-time.")
 
 user_id = st.session_state["user"]["id"]
 db = database.SessionLocal()
@@ -19,133 +24,105 @@ try:
 finally:
     db.close()
 
-# ── Active Integrations ───────────────────────────────────────────────────────
-st.markdown("#### ✅ Active Integrations")
+# ── Active Connections ────────────────────────────────────────────────────────
+st.markdown("### 🔗 Active Connections")
 if integrations:
     for integ in integrations:
-        dot   = "🟢" if integ.is_active else "🔴"
-        label = "Active" if integ.is_active else "Inactive"
-        col_a, col_b, col_c = st.columns([4, 2, 2])
-        with col_a:
+        status_color = "#34d399" if integ.is_active else "#f87171"
+        status_label = "ACTIVE" if integ.is_active else "PAUSED"
+        
+        col_icon, col_info, col_btn = st.columns([1, 4, 2])
+        with col_icon:
             st.markdown(f"""
-            <div style="background:rgba(17,24,39,0.7); border:1px solid rgba(255,255,255,0.08);
-                        border-radius:10px; padding:0.8rem; display:flex; align-items:center; gap:1rem;">
-                <div style="font-size:1.4rem;">{dot}</div>
-                <div>
-                    <div style="font-weight:700; color:#e0e7ff;">{integ.service}</div>
-                    <div style="font-size:0.76rem; color:#64748b;">Connected {integ.created_at.strftime('%b %d, %Y')}</div>
-                </div>
+            <div style="background:rgba(15, 23, 42, 0.4); border-radius:12px; height:50px; 
+                        display:flex; align-items:center; justify-content:center; border:1px solid rgba(139, 92, 246, 0.2);">
+                <div style="color:{status_color}; font-size:1.4rem;">{'●' if integ.is_active else '○'}</div>
             </div>""", unsafe_allow_html=True)
-        with col_b:
-            st.markdown(f"<div style='padding-top:0.5rem; color:#94a3b8;'>{label}</div>", unsafe_allow_html=True)
-        with col_c:
-            if st.button("Toggle", key=f"toggle_{integ.id}"):
-                db2 = database.SessionLocal()
-                crud.toggle_integration(db2, integ.id, user_id)
-                db2.close()
+        with col_info:
+            st.markdown(f"**{integ.service}**")
+            st.caption(f"Status: {status_label} • Connected via {integ.config.get('source', 'Core API').capitalize()}")
+        with col_btn:
+            if st.button("Toggle Service", key=f"tg_{integ.id}", use_container_width=True):
+                db_tg = database.SessionLocal()
+                crud.toggle_integration(db_tg, integ.id, user_id)
+                db_tg.close()
                 st.rerun()
 else:
-    st.info("No integrations connected yet.")
+    st.info("No active integrations found. Explore the Marketplace below.")
 
 st.divider()
 
-# ── Integration Marketplace ───────────────────────────────────────────────────
-st.markdown("#### 🛒 Integration Marketplace")
+# ── Marketplace ───────────────────────────────────────────────────────────────
+st.markdown("### 🛒 Integration Marketplace")
+st.caption("Expand your BGAI ecosystem with deep integrations.")
 
-SERVICES = {
-    "Salesforce":    {"icon": "☁️",  "desc": "Sync CRM leads, opportunities, and account data."},
-    "HubSpot":       {"icon": "🧲",  "desc": "Pull marketing contacts and campaign analytics."},
-    "Slack":         {"icon": "💬",  "desc": "Send prediction alerts and reports to channels."},
-    "Google Sheets": {"icon": "📊",  "desc": "Import/export business data from spreadsheets."},
-    "Stripe":        {"icon": "💳",  "desc": "Pull revenue, subscription, and refund metrics."},
-    "GitHub":        {"icon": "🐙",  "desc": "Track engineering velocity and deployment events."},
-    "Zapier":        {"icon": "⚡",  "desc": "Connect 5000+ apps with no-code automation."},
-    "Custom API":    {"icon": "🔧",  "desc": "Define a custom REST endpoint for data ingestion."},
+MARKETPLACE = {
+    "Salesforce":    {"icon": "☁️",  "color": "#00a1e0", "desc": "CRM sync & lead ingestion."},
+    "HubSpot":       {"icon": "🧲",  "color": "#ff7a59", "desc": "Marketing automation & flows."},
+    "Slack":         {"icon": "💬",  "color": "#4a154b", "desc": "Real-time prediction alerts."},
+    "Google Sheets": {"icon": "📂",  "color": "#34a853", "desc": "Direct spreadsheet bidirectional sync."},
+    "Stripe":        {"icon": "💳",  "color": "#635bff", "desc": "Revenue & churn analytics pull."},
+    "Zapier":        {"icon": "⚡",  "color": "#ff4a00", "desc": "Global automation over 5k apps."},
 }
 
-connected = {i.service for i in integrations}
-rows_of_4 = [list(SERVICES.items())[i:i+4] for i in range(0, len(SERVICES), 4)]
+connected_names = {i.service for i in integrations}
+m_cols = st.columns(3)
 
-for row in rows_of_4:
-    cols = st.columns(len(row))
-    for col, (name, info) in zip(cols, row):
-        already = name in connected
-        with col:
-            badge = "✓ Connected" if already else "Connect"
-            badge_color = "#34d399" if already else "#c084fc"
-            st.markdown(f"""
-            <div style="background:rgba(17,24,39,0.75); border:1px solid rgba(255,255,255,0.08);
-                        border-radius:12px; padding:1rem; text-align:center; min-height:140px;">
-                <div style="font-size:1.8rem;">{info['icon']}</div>
-                <div style="font-weight:700; color:#e0e7ff; margin:0.4rem 0; font-size:0.9rem;">{name}</div>
-                <div style="color:#64748b; font-size:0.72rem;">{info['desc']}</div>
-                <div style="margin-top:0.6rem; color:{badge_color}; font-size:0.78rem;
-                            font-weight:600;">{badge}</div>
-            </div>""", unsafe_allow_html=True)
-            if not already:
-                if st.button(f"＋ {name}", key=f"add_{name}", use_container_width=True):
-                    db3 = database.SessionLocal()
-                    crud.create_integration(
-                        db3,
-                        schemas.IntegrationCreate(service=name, config={"source": "marketplace"}),
-                        user_id,
-                    )
-                    db3.close()
-                    st.success(f"Connected to {name}!")
-                    st.rerun()
+for idx, (name, info) in enumerate(MARKETPLACE.items()):
+    with m_cols[idx % 3]:
+        is_conn = name in connected_names
+        border = info["color"] if is_conn else "rgba(139, 92, 246, 0.1)"
+        st.markdown(f"""
+        <div style="border:1px solid {border}; background:rgba(15, 23, 42, 0.6);
+                    border-radius:14px; padding:1.2rem; text-align:center; margin-bottom:1rem;
+                    min-height:160px; backdrop-filter:blur(10px);">
+            <div style="font-size:2rem; margin-bottom:0.5rem;">{info['icon']}</div>
+            <div style="font-weight:700; color:#f1f5f9; font-size:0.95rem;">{name}</div>
+            <div style="color:#94a3b8; font-size:0.75rem; margin-top:0.4rem; min-height:36px;">{info['desc']}</div>
+            <div style="margin-top:0.8rem; font-size:0.8rem; font-weight:600; color:{'#34d399' if is_conn else '#818cf8'}">
+                {'✓ CONNECTED' if is_conn else 'AVAILABLE'}
+            </div>
+        </div>""", unsafe_allow_html=True)
+        if not is_conn:
+            if st.button(f"Initialize {name}", key=f"init_{name}", use_container_width=True):
+                db_add = database.SessionLocal()
+                crud.create_integration(db_add, schemas.IntegrationCreate(service=name, config={"source": "marketplace"}), user_id)
+                db_add.close()
+                st.toast(f"Connected to {name}")
+                st.rerun()
 
 st.divider()
 
-# ── Quick Actions ─────────────────────────────────────────────────────────────
-st.markdown("#### ⚡ Quick Actions")
-col_q1, col_q2 = st.columns(2)
+# ── Simulation Controls ────────────────────────────────────────────────────────
+st.markdown("### ⚡ Data Simulation & QA")
+st.caption("Accelerate your testing by populating the BGAI engine with synthetic events.")
 
-with col_q1:
-    if st.button("🎲 Generate Demo Data (10 Records)", use_container_width=True):
+q_c1, q_c2 = st.columns(2)
+
+with q_c1:
+    if st.button("🎲 Generate Batch of 15 Records", use_container_width=True):
+        db_sim = database.SessionLocal()
         try:
-            regions = ["North", "South", "East", "West"]
-            types   = ["Sales", "Marketing", "Finance", "Operational"]
-            count   = 0
-            db4 = database.SessionLocal()
-            for _ in range(10):
-                t    = random.choice(types)
-                date = datetime.now() - timedelta(days=random.randint(0, 60))
-                val  = random.randint(1000, 75000)
-                payload = {
-                    "region": random.choice(regions),
-                    "value":  val,
-                    "date":   str(date.date()),
-                    "notes":  "Auto-generated by Demo Tool",
-                    "values": [{"date": str(date.date()), "value": val}],
-                }
-                crud.create_business_data(
-                    db4,
-                    schemas.BusinessDataCreate(data_type=t, data=payload, description="Demo record"),
-                    user_id,
-                )
-                count += 1
-            db4.close()
-            st.success(f"✅ Generated {count} demo records! Check Analytics.")
-        except Exception as exc:
-            st.error(f"Error: {exc}")
+            for _ in range(15):
+                t = random.choice(["Sales", "Marketing", "Finance", "HR"])
+                val = random.randint(500, 100000)
+                reg = random.choice(["North", "South", "East", "West", "Intl"])
+                d = datetime.now() - timedelta(days=random.randint(0, 90))
+                payload = {"region": reg, "value": val, "date": str(d.date()), "values": [{"date": str(d.date()), "value": val}]}
+                crud.create_business_data(db_sim, schemas.BusinessDataCreate(data_type=t, data=payload, description="Simulation result"), user_id)
+            st.success("Successfully generated 15 business intelligence records.")
+        finally: db_sim.close()
 
-with col_q2:
-    if st.button("🚀 Generate 5 Demo Predictions", use_container_width=True):
+with q_c2:
+    if st.button("🚀 Simulate 5 Future Predictions", use_container_width=True):
         from backend import ml_engine
+        db_pred_sim = database.SessionLocal()
         try:
-            db5 = database.SessionLocal()
-            models_list = ["Linear Regression", "Polynomial Regression", "Random Forest", "Gradient Boosting", "Linear Regression"]
-            demo_data   = {"values": [{"month": i, "sales": 1000 + i * 150 + random.randint(-100, 100)} for i in range(1, 9)]}
-            count = 0
-            for model in models_list:
-                result = ml_engine.train_and_predict(model, demo_data)
-                crud.create_prediction(
-                    db5,
-                    schemas.PredictionCreate(name=f"Demo — {model}", model_type=model, input_data=demo_data),
-                    result, user_id,
-                )
-                count += 1
-            db5.close()
-            st.success(f"✅ Generated {count} demo predictions! Check Predictions → History.")
-        except Exception as exc:
-            st.error(f"Error: {exc}")
+            models = ["Linear Regression", "Random Forest", "Gradient Boosting"]
+            demo_payload = {"values": [{"x": i, "y": 100 + i*20 + random.randint(-5, 5)} for i in range(1, 11)]}
+            for _ in range(5):
+                m = random.choice(models)
+                res = ml_engine.train_and_predict(m, demo_payload)
+                crud.create_prediction(db_pred_sim, schemas.PredictionCreate(name=f"SIM — {m}", model_type=m, input_data=demo_payload), res, user_id)
+            st.success("Successfully injected 5 predictive simulations into the database.")
+        finally: db_pred_sim.close()
