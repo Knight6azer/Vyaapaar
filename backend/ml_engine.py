@@ -10,7 +10,7 @@ Version: 3.0.0
 
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Tuple, Optional
 
 from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
@@ -21,7 +21,7 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 
 # ---------------------------------------------------------------------------
-# Helper
+# Internal Helpers
 # ---------------------------------------------------------------------------
 
 def _prepare_dataframe(input_data: Dict[str, Any]) -> Tuple[pd.DataFrame, str]:
@@ -29,15 +29,14 @@ def _prepare_dataframe(input_data: Dict[str, Any]) -> Tuple[pd.DataFrame, str]:
     Parse the input dictionary and return a cleaned DataFrame plus
     the name of the detected numeric target column.
 
-    Parameters
-    ----------
-    input_data : dict
-        Must contain a ``values`` key whose value is a list of dicts.
+    Args:
+        input_data (Dict[str, Any]): Must contain a "values" key with a list of dicts.
 
-    Returns
-    -------
-    df : pd.DataFrame
-    target_col : str
+    Returns:
+        Tuple[pd.DataFrame, str]: A tuple of the DataFrame and the target column name.
+
+    Raises:
+        ValueError: If the input format is invalid or the dataset is empty.
     """
     if not input_data or "values" not in input_data:
         raise ValueError("Invalid input format. Expected {'values': [...]}")
@@ -46,19 +45,30 @@ def _prepare_dataframe(input_data: Dict[str, Any]) -> Tuple[pd.DataFrame, str]:
     if df.empty:
         raise ValueError("Dataset is empty — please provide at least 3 records.")
 
+    # Add index-based feature for time-series-like prediction
     df["_idx"] = range(len(df))
 
+    # Identify numeric columns and select the first non-index one as target
     numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
     target_col = next((c for c in numeric_cols if c != "_idx"), None)
+    
     if not target_col:
         raise ValueError("No numeric target column found in the dataset.")
 
     return df, target_col
 
 
-def _confidence_interval(predictions: np.ndarray, residuals: np.ndarray, z: float = 1.96) -> List[Dict]:
+def _confidence_interval(predictions: np.ndarray, residuals: np.ndarray, z: float = 1.96) -> List[Dict[str, Any]]:
     """
-    Return forecast steps with ±95 % confidence intervals based on residual std.
+    Calculate forecast steps with ±95% confidence intervals based on residual standard deviation.
+
+    Args:
+        predictions (np.ndarray): The predicted values for future steps.
+        residuals (np.ndarray): The error residuals from the test set.
+        z (float): The z-score for the confidence interval (default 1.96 for 95%).
+
+    Returns:
+        List[Dict[str, Any]]: A list of forecast step dictionaries.
     """
     std = residuals.std() if len(residuals) > 1 else abs(predictions.mean() * 0.05)
     result = []
@@ -73,28 +83,19 @@ def _confidence_interval(predictions: np.ndarray, residuals: np.ndarray, z: floa
 
 
 # ---------------------------------------------------------------------------
-# Public API
+# Public Prediction API
 # ---------------------------------------------------------------------------
 
 def train_and_predict(model_type: str, input_data: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Train the selected model on the provided data and return a 5-step forecast
-    along with evaluation metrics.
+    Train an ML model and generate a future forecast with performance metrics.
 
-    Parameters
-    ----------
-    model_type : str
-        One of ``"Linear Regression"``, ``"Polynomial Regression"``,
-        ``"Random Forest"``, ``"Gradient Boosting"``.
-    input_data : dict
-        ``{"values": [{"x": 1, "y": 10}, ...]}``.
+    Args:
+        model_type (str): Selected model ("Linear Regression", "Polynomial Regression", etc.).
+        input_data (Dict[str, Any]): The training dataset.
 
-    Returns
-    -------
-    dict
-        Keys: ``model_type``, ``target_column``, ``metrics``, ``forecast``,
-        ``confidence``, ``feature_importances`` (RF / GB only),
-        ``training_samples``, ``test_samples``.
+    Returns:
+        Dict[str, Any]: A result dictionary containing metrics, forecast, and status.
     """
     try:
         df, target_col = _prepare_dataframe(input_data)
@@ -102,7 +103,7 @@ def train_and_predict(model_type: str, input_data: Dict[str, Any]) -> Dict[str, 
         X = df[["_idx"]].values
         y = df[target_col].values
 
-        # Require at least 4 rows for a meaningful split
+        # Perform train/test split (80/20) if enough data exists
         if len(df) < 4:
             X_train, X_test, y_train, y_test = X, X, y, y
         else:
@@ -110,7 +111,7 @@ def train_and_predict(model_type: str, input_data: Dict[str, Any]) -> Dict[str, 
                 X, y, test_size=0.2, random_state=42
             )
 
-        # ---- Model selection --------------------------------------------------
+        # Build training pipeline
         scaler = StandardScaler()
         feature_importances: Dict[str, float] = {}
 
@@ -141,34 +142,33 @@ def train_and_predict(model_type: str, input_data: Dict[str, Any]) -> Dict[str, 
                 ("model", LinearRegression()),
             ])
 
-        # ---- Training & Evaluation -------------------------------------------
+        # Train and evaluate
         pipeline.fit(X_train, y_train)
         y_pred_test = pipeline.predict(X_test)
-        y_pred_train = pipeline.predict(X_train)
         residuals = y_test - y_pred_test
 
-        r2  = r2_score(y_test, y_pred_test)
+        r2 = r2_score(y_test, y_pred_test)
         mae = mean_absolute_error(y_test, y_pred_test)
         rmse = float(np.sqrt(mean_squared_error(y_test, y_pred_test)))
 
-        # Cross-validation on full dataset (5-fold) for ensemble models
-        cv_score = None
+        # Cross-validation for ensemble models
+        cv_score: Optional[float] = None
         if ("Random Forest" in model_type or "Gradient Boosting" in model_type) and len(df) >= 5:
             cv_scores = cross_val_score(pipeline, X, y, cv=min(5, len(df)), scoring="r2")
             cv_score = round(float(cv_scores.mean()), 4)
 
-        # Feature importances (tree models)
-        inner = pipeline.named_steps.get("model")
-        if hasattr(inner, "feature_importances_"):
-            feature_importances = {"_idx": round(float(inner.feature_importances_[0]), 4)}
+        # Extract feature importances if available
+        model_step = pipeline.named_steps.get("model")
+        if hasattr(model_step, "feature_importances_"):
+            feature_importances = {"_idx": round(float(model_step.feature_importances_[0]), 4)}
 
-        # ---- Forecast --------------------------------------------------------
+        # Generate 5-step forecast
         last_idx = int(df["_idx"].max())
         future_X = np.array([[last_idx + i] for i in range(1, 6)])
         future_preds = pipeline.predict(future_X)
         forecast = _confidence_interval(future_preds, residuals)
 
-        # Simple confidence proxy (capped between 0.5 and 0.99)
+        # Confidence score based on R2 (capped between 0.5 and 0.99)
         confidence = min(0.99, max(0.5, round(float(r2) if r2 > 0 else 0.5, 4)))
 
         return {
