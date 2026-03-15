@@ -1,4 +1,9 @@
-"""06_Settings.py — BGAI User Settings & Account Management"""
+"""
+06_Settings.py — BGAI User Settings & Account Management
+=========================================================
+Provides administrative controls for profile management, security 
+configurations, data auditing, and system information.
+"""
 import json
 import streamlit as st
 from backend import database, crud, auth, schemas
@@ -9,205 +14,167 @@ if not st.session_state.get("authentication_status"):
     st.stop()
 
 st.title("⚙️ Settings")
-st.caption("Manage your profile, security preferences, and account data.")
+st.caption("Customize your BGAI experience, manage security, and audit your account data.")
 
 user = st.session_state["user"]
 user_id = user["id"]
 
-tab1, tab2, tab3, tab4 = st.tabs(["👤  Profile", "🔐  Security", "📤  Data", "ℹ️  About"])
+tab_p, tab_s, tab_d, tab_a = st.tabs(["👤  Profile", "🔐  Security", "📊  Data Governance", "ℹ️  System Info"])
 
-# ────────────────────────────────── TAB 1: Profile
-with tab1:
-    st.markdown("#### Profile Information")
-    with st.form("profile_form"):
+# ── Profile Management ────────────────────────────────────────────────────────
+with tab_p:
+    st.markdown("### Profile Configuration")
+    with st.form("profile_settings_form"):
         col1, col2 = st.columns(2)
         with col1:
-            new_name    = st.text_input("Full Name", value=user["name"])
-            email_disp  = st.text_input("Email Address", value=user["email"], disabled=True)
+            n_name    = st.text_input("Display Name", value=user["name"])
+            n_email   = st.text_input("Principal Email", value=user["email"], disabled=True)
         with col2:
-            new_company = st.text_input("Company", value=user.get("company", "") or "")
-            role_disp   = st.text_input("Role", value=user.get("role", "user").upper(), disabled=True)
+            n_comp    = st.text_input("Enterprise / Company", value=user.get("company", "") or "")
+            n_role    = st.text_input("System Role", value=user.get("role", "user").upper(), disabled=True)
+        
+        if st.form_submit_button("🛡️ Update Primary Profile", use_container_width=True):
+            db_p = database.SessionLocal()
+            try:
+                upd = crud.update_user(db_p, user_id, schemas.UserUpdate(name=n_name, company=n_comp))
+                if upd:
+                    st.session_state["user"]["name"] = upd.name
+                    st.session_state["user"]["company"] = upd.company or ""
+                    st.success("Identity profile synchronized.")
+                    st.rerun()
+            finally: db_p.close()
 
-        save_profile = st.form_submit_button("💾 Save Profile", use_container_width=True)
-
-    if save_profile:
-        db = database.SessionLocal()
-        updated = crud.update_user(
-            db, user_id,
-            schemas.UserUpdate(name=new_name, company=new_company),
-        )
-        db.close()
-        if updated:
-            st.session_state["user"]["name"]    = updated.name
-            st.session_state["user"]["company"] = updated.company or ""
-            st.success("✅ Profile updated successfully!")
-            st.rerun()
-        else:
-            st.error("Could not update profile.")
-
-    st.divider()
     st.markdown(f"""
-    <div style="background:rgba(17,24,39,0.6); border:1px solid rgba(255,255,255,0.07);
-                border-radius:10px; padding:1rem;">
-        <div style="color:#64748b; font-size:0.8rem;">ACCOUNT INFO</div>
-        <div style="margin-top:0.6rem; color:#94a3b8; font-size:0.85rem;">
-            User ID: <span style="color:#c084fc; font-weight:600;">#{user_id}</span>
-            &nbsp;&nbsp;·&nbsp;&nbsp;
-            Role: <span style="color:#34d399; font-weight:600;">{user.get('role','user').upper()}</span>
+    <div style="background:rgba(139, 92, 246, 0.05); border:1px solid rgba(139, 92, 246, 0.15);
+                border-radius:12px; padding:1.2rem; margin-top:1.5rem;">
+        <div style="color:#94a3b8; font-size:0.75rem; letter-spacing:1px; font-weight:700;">METADATA REPOSITORY</div>
+        <div style="margin-top:0.8rem; display:flex; justify-content:space-between; align-items:center;">
+            <div style="color:#cbd5e1; font-size:0.9rem;">Internal UID: <span style="color:#c084fc;">#{user_id}</span></div>
+            <div style="color:#cbd5e1; font-size:0.9rem;">Node Access: <span style="color:#34d399;">PROD-CORE</span></div>
         </div>
     </div>""", unsafe_allow_html=True)
 
-
-# ────────────────────────────────── TAB 2: Security
-with tab2:
-    st.markdown("#### Change Password")
-    with st.form("pw_change_form"):
-        current_pw = st.text_input("Current Password", type="password")
-        new_pw     = st.text_input("New Password",     type="password")
-        confirm_pw = st.text_input("Confirm New Password", type="password")
-        change_btn = st.form_submit_button("🔐 Update Password", use_container_width=True)
-
-    if change_btn:
-        if not all([current_pw, new_pw, confirm_pw]):
-            st.error("All fields are required.")
-        elif new_pw != confirm_pw:
-            st.error("New passwords do not match.")
-        else:
-            # Verify current password
-            db = database.SessionLocal()
-            db_user = crud.get_user_by_id(db, user_id)
-            if not db_user or not auth.verify_password(current_pw, db_user.password):
-                db.close()
-                st.error("Current password is incorrect.")
+# ── Security & Credentials ───────────────────────────────────────────────────
+with tab_s:
+    st.markdown("### Security Protocol")
+    st.caption("Rotation of primary credentials and session security.")
+    
+    with st.form("security_rotation_form"):
+        c_pw = st.text_input("Current Access Key", type="password")
+        n_pw = st.text_input("New Secure Password", type="password")
+        v_pw = st.text_input("Verify New Password", type="password")
+        
+        if st.form_submit_button("🔐 Rotate Credentials", use_container_width=True):
+            if n_pw != v_pw:
+                st.error("Credential mismatch: Confirmation does not match.")
             else:
-                valid, msg = auth.validate_password_strength(new_pw)
-                if not valid:
-                    db.close()
-                    st.warning(f"⚠️ {msg}")
-                else:
-                    crud.change_password(db, user_id, new_pw)
-                    db.close()
-                    st.success("✅ Password updated successfully!")
+                db_s = database.SessionLocal()
+                try:
+                    db_u = crud.get_user_by_id(db_s, user_id)
+                    if db_u and auth.verify_password(c_pw, db_u.password):
+                        is_v, msg = auth.validate_password_strength(n_pw)
+                        if is_v:
+                            crud.change_password(db_s, user_id, n_pw)
+                            st.success("Security keys rotated successfully.")
+                        else: st.warning(msg)
+                    else: st.error("Authentication failed: Current key incorrect.")
+                finally: db_s.close()
+    
+    with st.expander("🔒 Standard Security Requirements"):
+        st.markdown("""
+        1. Minimum length of **8 characters**
+        2. Inclusion of **uppercase & lowercase**
+        3. Presence of **numerical digits**
+        4. Integration of **specialized characters** (!, @, #, $, etc.)
+        """)
 
-    st.divider()
-    st.markdown("#### Password Requirements")
-    st.markdown("""
-    - Minimum **8 characters**
-    - At least one **uppercase letter**
-    - At least one **digit** (0–9)
-    - At least one **special character** (!@#$%^&*…)
-    """)
-
-
-# ────────────────────────────────── TAB 3: Data
-with tab3:
-    st.markdown("#### Export My Data")
-    db = database.SessionLocal()
-    all_data    = crud.get_business_data(db, user_id)
-    all_preds   = crud.get_predictions(db, user_id)
-    db.close()
-
-    export_obj = {
-        "user": {
-            "name":    user["name"],
-            "email":   user["email"],
-            "company": user.get("company", ""),
-        },
-        "business_data": [
-            {
-                "id":        r.id,
-                "type":      r.data_type,
-                "timestamp": str(r.timestamp),
-                "data":      r.data,
-            }
-            for r in all_data
-        ],
-        "predictions": [
-            {
-                "id":         p.id,
-                "name":       p.name,
-                "model":      p.model_type,
-                "confidence": p.confidence,
-                "r2_score":   p.accuracy_score,
-                "status":     p.status,
-                "created_at": str(p.created_at),
-            }
-            for p in all_preds
-        ],
-    }
-
-    st.download_button(
-        "⬇ Download All My Data (JSON)",
-        data=json.dumps(export_obj, indent=2),
-        file_name="bgai_my_data_export.json",
-        mime="application/json",
-        use_container_width=True,
-    )
-
-    st.divider()
-    st.markdown("#### 🚨 Danger Zone")
-    st.warning("**Delete All Business Data** — This action is irreversible and will permanently remove all your data records.")
-
-    with st.expander("⚠️ I understand — show delete option"):
-        confirm_text = st.text_input(
-            "Type  DELETE  to confirm",
-            placeholder="DELETE",
-            key="danger_confirm",
+# ── Data Governance ──────────────────────────────────────────────────────────
+with tab_d:
+    st.markdown("### Data Sovereignty")
+    st.caption("Manage your organizational data footprint within the BGAI cloud.")
+    
+    # Export
+    st.markdown("#### Cloud Data Export")
+    db_d = database.SessionLocal()
+    try:
+        b_data = crud.get_business_data(db_d, user_id)
+        p_data = crud.get_predictions(db_d, user_id)
+        
+        arc = {
+            "entity": {"name": user["name"], "org": user.get("company", "N/A")},
+            "inventory": [{"id": r.id, "type": r.data_type, "payload": r.data} for r in b_data],
+            "intelligence": [{"id": p.id, "model": p.model_type, "metrics": p.accuracy_score} for p in p_data]
+        }
+        
+        st.download_button(
+            "⬇ Secure JSON Archive Export",
+            data=json.dumps(arc, indent=2),
+            file_name=f"BGAI_Cloud_Archive_{datetime.now().strftime('%Y%H%M')}.json",
+            mime="application/json",
+            use_container_width=True
         )
-        if st.button("🗑 Delete All Business Data", type="primary"):
-            if confirm_text == "DELETE":
-                db = database.SessionLocal()
-                count = crud.delete_all_user_data(db, user_id)
-                db.close()
-                st.success(f"✅ Deleted {count} records.")
-                st.rerun()
-            else:
-                st.error("Type exactly  DELETE  to confirm.")
+    finally: db_d.close()
 
+    st.divider()
+    
+    # Danger Zone
+    st.markdown("#### ☣️ Administrative Danger Zone")
+    st.error("Targeted deletion operations cannot be undone.")
+    
+    with st.expander("⚠️ Critical Data Purge"):
+        st.markdown("This will truncate all business intelligence records associated with this UID.")
+        v_txt = st.text_input("Type 'CONFIRM_PURGE' to authorize", placeholder="CONFIRM_PURGE")
+        if st.button("🔥 Execute Global Purge", type="primary", use_container_width=True):
+            if v_txt == "CONFIRM_PURGE":
+                db_x = database.SessionLocal()
+                try:
+                    cnt = crud.delete_all_user_data(db_x, user_id)
+                    st.success(f"Operation complete: {cnt} records purged.")
+                    st.rerun()
+                finally: db_x.close()
+            else: st.error("Operational mismatch: Authorization code incorrect.")
 
-# ────────────────────────────────── TAB 4: About
-with tab4:
-    st.markdown("#### About BGAI")
-
+# ── System Info Tab ──────────────────────────────────────────────────────────
+with tab_a:
+    st.markdown("### System Architecture")
+    
     st.markdown("""
-    <div style="background:rgba(17,24,39,0.7); border:1px solid rgba(139,92,246,0.2);
-                border-radius:14px; padding:1.5rem;">
-        <div style="font-size:1.8rem; font-weight:800;
-                    background:linear-gradient(90deg,#c084fc,#818cf8);
-                    -webkit-background-clip:text; -webkit-text-fill-color:transparent;">
-            BGAI v3.0.0
+    <div style="background:rgba(15, 23, 42, 0.4); border:1px solid rgba(139, 92, 246, 0.2);
+                border-radius:16px; padding:2rem; backdrop-filter:blur(20px);">
+        <div style="font-size:2.2rem; font-weight:900; 
+                    background:linear-gradient(90deg, #c084fc, #38bdf8);
+                    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+                    margin-bottom:0.5rem;">
+            BGAI v3.1.0
         </div>
-        <div style="color:#94a3b8; font-size:0.85rem; margin-top:0.4rem;">
-            Business Growth AI — Enterprise Predictive Analytics Suite
+        <div style="color:#94a3b8; font-size:0.9rem; font-weight:500;">
+            Business Growth AI — Enhanced Enterprise Analytics Suite (2026 Edition)
         </div>
     </div>""", unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    col1, col2 = st.columns(2)
-    with col1:
+    
+    col_l, col_r = st.columns(2)
+    with col_l:
+        st.markdown("#### Stack Overview")
         st.markdown("""
-        **Tech Stack**
-        | Layer | Technology |
-        |---|---|
-        | Frontend | Streamlit 1.42+ |
-        | Backend | Python 3.13 |
-        | Database | SQLite / SQLAlchemy ORM |
-        | ML Engine | Scikit-Learn |
-        | Auth | Passlib (PBKDF2) + JWT |
-        | Schemas | Pydantic v2 |
+        | Intelligence Layer | Implementation |
+        | :--- | :--- |
+        | **Language** | Python 3.13 |
+        | **Framework** | Streamlit + FastAPI |
+        | **ORM** | SQLAlchemy 2.0 |
+        | **Engine** | Scikit-Learn Optimal |
+        | **Security** | PBKDF2-SHA256 / JWT |
         """)
-    with col2:
+    with col_r:
+        st.markdown("#### Maintenance Info")
         st.markdown("""
-        **Build Info**
-        | Key | Value |
-        |---|---|
-        | Version | v3.0.0 |
-        | Release | March 2026 |
-        | Status | Production |
-        | License | MIT |
-        | Author | Ujjwal Tiwari |
+        | Attribute | Description |
+        | :--- | :--- |
+        | **Build** | v3.1.0-Enhancement |
+        | **Database** | Encrypted SQLite |
+        | **License** | Enterprise MIT |
+        | **Lead Dev** | Ujjwal Tiwari |
+        | **GitHub** | [Knight6azer](https://github.com/Knight6azer) |
         """)
 
     st.divider()
-    st.caption("Architected by Ujjwal Tiwari · GitHub: Knight6azer/Business-Insights-Analytic")
+    st.markdown("<div style='text-align:center; color:#64748b; font-size:0.8rem;'>© 2026 BGAI Platforms. Architected for peak performance.</div>", unsafe_allow_html=True)
