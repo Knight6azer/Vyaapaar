@@ -1,6 +1,10 @@
-import streamlit as st
-import traceback
+import html
+import logging
+import platform
 import time
+
+import streamlit as st
+from pydantic import ValidationError
 
 # Page config MUST be first Streamlit command
 st.set_page_config(
@@ -10,16 +14,18 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+logger = logging.getLogger("bgai.ui")
+
 try:
-    from backend import models, database, auth, crud, schemas
+    from backend import auth, crud, database, models, schemas
     models.Base.metadata.create_all(bind=database.engine)
-except Exception as e:
-    st.error("CRITICAL IMPORT ERROR — check your backend setup.")
-    st.code(traceback.format_exc())
+except Exception:
+    logger.exception("Failed to initialize backend modules or database")
+    st.error("Application startup failed. Check server logs and environment configuration.")
     st.stop()
 
 # ─────────────────────────────────────────────
-#  GLOBAL CSS — Premium Cyber Dark Theme
+#  GLOBAL CSS — Cyber Dark Theme
 # ─────────────────────────────────────────────
 st.markdown("""
 <style>
@@ -39,13 +45,11 @@ st.markdown("""
 
 html, body, [class*="css"] { font-family: 'Outfit', sans-serif !important; }
 
-/* ── Background ─────────────────────────────── */
 .stApp {
     background: var(--bg-main);
     color: var(--text-primary);
 }
 
-/* ── Sidebar ─────────────────────────────────── */
 [data-testid="stSidebar"] {
     background: var(--bg-sidebar);
     border-right: 1px solid rgba(139, 92, 246, 0.15);
@@ -53,7 +57,6 @@ html, body, [class*="css"] { font-family: 'Outfit', sans-serif !important; }
 [data-testid="stSidebarNav"] a { color: var(--text-secondary) !important; font-weight: 500; }
 [data-testid="stSidebarNav"] a:hover { color: #c084fc !important; background: rgba(139, 92, 246, 0.1); }
 
-/* ── Buttons ──────────────────────────────────── */
 .stButton>button {
     background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
     color: #fff !important;
@@ -69,11 +72,10 @@ html, body, [class*="css"] { font-family: 'Outfit', sans-serif !important; }
 }
 .stButton>button:hover {
     box-shadow: 0 0 30px rgba(139, 92, 246, 0.6);
-    transform: translateY(-3px) scale(1.02);
+    transform: translateY(-2px);
 }
 .stButton>button:active { transform: translateY(1px); }
 
-/* ── Cards / Expanders ────────────────────────── */
 div[data-testid="stExpander"], div[data-testid="stForm"],
 div[data-baseweb="card"], .stChatMessage {
     background: var(--glass-bg) !important;
@@ -83,24 +85,16 @@ div[data-baseweb="card"], .stChatMessage {
     box-shadow: 0 10px 30px rgba(0,0,0,0.5);
 }
 
-/* ── Metric cards ─────────────────────────────── */
 [data-testid="stMetric"] {
     background: rgba(17, 24, 39, 0.6);
     border: 1px solid rgba(139, 92, 246, 0.15);
     border-radius: 16px;
     padding: 1.2rem;
     backdrop-filter: blur(10px);
-    transition: all 0.3s ease;
-}
-[data-testid="stMetric"]:hover { 
-    transform: translateY(-5px); 
-    border-color: rgba(139, 92, 246, 0.4);
-    box-shadow: 0 10px 20px rgba(0,0,0,0.3);
 }
 [data-testid="stMetricLabel"] { color: var(--text-secondary) !important; font-size: 0.85rem; font-weight: 500; }
 [data-testid="stMetricValue"] { color: #c084fc !important; font-size: 2.2rem !important; font-weight: 800 !important; }
 
-/* ── Typography ────────────────────────────────── */
 h1 {
     background: linear-gradient(90deg, #c084fc, #818cf8, #38bdf8);
     -webkit-background-clip: text;
@@ -110,7 +104,6 @@ h1 {
 }
 h2, h3 { color: #e0e7ff !important; font-weight: 700; letter-spacing: -0.5px; }
 
-/* ── Inputs ────────────────────────────────────── */
 .stTextInput>div>div>input,
 .stNumberInput>div>div>input,
 .stDateInput>div>div>input,
@@ -121,28 +114,25 @@ h2, h3 { color: #e0e7ff !important; font-weight: 700; letter-spacing: -0.5px; }
     border-radius: 10px;
 }
 .stTextInput>div>div>input:focus,
-.stNumberInput>div>div>input:focus { border-color: var(--accent-primary) !important; box-shadow: 0 0 10px rgba(139, 92, 246, 0.2); }
+.stNumberInput>div>div>input:focus {
+    border-color: var(--accent-primary) !important;
+    box-shadow: 0 0 10px rgba(139, 92, 246, 0.2);
+}
 
 div[data-baseweb="select"]>div {
     background-color: rgba(30, 41, 59, 0.8) !important;
     color: var(--text-primary) !important;
 }
 
-/* ── Tabs ──────────────────────────────────────── */
 button[data-baseweb="tab"] { color: var(--text-secondary); font-weight: 600; padding: 0.8rem 1.5rem; }
-button[data-baseweb="tab"][aria-selected="true"] { 
-    color: #c084fc !important; 
-    border-bottom: 3px solid #c084fc !important; 
+button[data-baseweb="tab"][aria-selected="true"] {
+    color: #c084fc !important;
+    border-bottom: 3px solid #c084fc !important;
     background: rgba(139, 92, 246, 0.05);
 }
 
-/* ── Dataframe ─────────────────────────────────── */
 .stDataFrame { border-radius: 12px; overflow: hidden; border: 1px solid var(--glass-border); }
-
-/* ── Divider ───────────────────────────────────── */
 hr { border-color: rgba(139, 92, 246, 0.2); }
-
-/* ── Progress Bar ───────────────────────────────── */
 .stProgress > div > div > div > div { background-image: linear-gradient(90deg, #7c3aed, #38bdf8); }
 </style>
 """, unsafe_allow_html=True)
@@ -158,19 +148,10 @@ for key, default in [
         st.session_state[key] = default
 
 
-def get_db():
-    db = database.SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
 # ─────────────────────────────────────────────
 #  Login / Register Page
 # ─────────────────────────────────────────────
-def login_page():
-    # Hero header
+def login_page() -> None:
     st.markdown("""
     <div style="text-align:center; padding: 2.5rem 0 1rem;">
         <div style="font-size:3.2rem; font-weight:800;
@@ -184,107 +165,119 @@ def login_page():
     </div>
     """, unsafe_allow_html=True)
 
-    # Feature pills
     st.markdown("""
     <div style="display:flex; justify-content:center; gap:0.7rem; flex-wrap:wrap; margin-bottom:2rem;">
         <span style="background:rgba(124,58,237,0.2); color:#c084fc; border:1px solid rgba(124,58,237,0.4);
-                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">📊 Analytics Engine</span>
+                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">📊 Analytics</span>
         <span style="background:rgba(79,70,229,0.2); color:#818cf8; border:1px solid rgba(79,70,229,0.4);
-                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">🤖 ML Predictions</span>
+                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">🤖 Regression Forecasting</span>
         <span style="background:rgba(56,189,248,0.15); color:#38bdf8; border:1px solid rgba(56,189,248,0.3);
-                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">🔌 Integrations</span>
+                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">🔌 Demo Marketplace</span>
         <span style="background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.3);
-                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">🔒 Secure Auth</span>
+                     border-radius:20px; padding:0.3rem 0.9rem; font-size:0.8rem;">🔒 Account Auth</span>
     </div>
     """, unsafe_allow_html=True)
 
-    col_left, col_mid, col_right = st.columns([1, 2, 1])
+    _, col_mid, _ = st.columns([1, 2, 1])
     with col_mid:
         tab1, tab2 = st.tabs(["🔐  Login", "📝  Register"])
 
         with tab1:
             with st.form("login_form", clear_on_submit=False):
-                email    = st.text_input("Email Address", placeholder="you@company.com")
+                email = st.text_input("Email Address", placeholder="you@company.com")
                 password = st.text_input("Password", type="password", placeholder="••••••••")
-                submit   = st.form_submit_button("Login →", use_container_width=True)
+                submit = st.form_submit_button("Login →", use_container_width=True)
 
             if submit:
-                if not email or not password:
+                if not email.strip() or not password:
                     st.error("Please enter both email and password.")
                 else:
-                    db = next(get_db())
-                    user = crud.get_user_by_email(db, email)
-                    if user and auth.verify_password(password, user.password):
-                        crud.update_last_login(db, user.id)
-                        st.session_state["authentication_status"] = True
-                        st.session_state["user"] = {
-                            "name":    user.name,
-                            "email":   user.email,
-                            "id":      user.id,
-                            "company": user.company or "",
-                            "role":    user.role,
-                        }
-                        with st.spinner("Authenticating…"):
-                            time.sleep(0.6)
-                        st.success(f"Welcome back, {user.name}! 🎉")
-                        time.sleep(0.8)
-                        st.rerun()
-                    else:
-                        st.error("Incorrect email or password.")
+                    try:
+                        with database.get_db_session() as db:
+                            user = crud.get_user_by_email(db, email)
+                            if user and auth.verify_password(password, user.password):
+                                crud.update_last_login(db, user.id)
+                                st.session_state["authentication_status"] = True
+                                st.session_state["user"] = {
+                                    "name": user.name,
+                                    "email": user.email,
+                                    "id": user.id,
+                                    "company": user.company or "",
+                                    "role": user.role,
+                                }
+                                st.success(f"Welcome back, {user.name}!")
+                                time.sleep(0.3)
+                                st.rerun()
+                            else:
+                                st.error("Incorrect email or password.")
+                    except Exception:
+                        logger.exception("Login failed unexpectedly")
+                        st.error("Unable to complete login right now. Please try again.")
 
         with tab2:
             with st.form("register_form", clear_on_submit=False):
                 col_a, col_b = st.columns(2)
                 with col_a:
-                    new_name    = st.text_input("Full Name", placeholder="Jane Smith")
-                    new_email   = st.text_input("Email", placeholder="jane@company.com")
+                    new_name = st.text_input("Full Name", placeholder="Jane Smith")
+                    new_email = st.text_input("Email", placeholder="jane@company.com")
                 with col_b:
-                    company     = st.text_input("Company", placeholder="Acme Corp")
-                    new_pw      = st.text_input("Password", type="password", placeholder="Min 8 chars")
+                    company = st.text_input("Company (optional)", placeholder="Acme Corp")
+                    new_pw = st.text_input("Password", type="password", placeholder="Min 8 chars")
                 confirm_pw = st.text_input("Confirm Password", type="password", placeholder="Repeat password")
-                register   = st.form_submit_button("Create Account →", use_container_width=True)
+                register = st.form_submit_button("Create Account →", use_container_width=True)
 
             if register:
-                if not all([new_name, new_email, new_pw, confirm_pw]):
-                    st.error("All fields are required.")
+                if not all([new_name.strip(), new_email.strip(), new_pw, confirm_pw]):
+                    st.error("Full name, email, and password fields are required.")
                 elif new_pw != confirm_pw:
                     st.error("Passwords do not match.")
                 else:
                     valid, msg = auth.validate_password_strength(new_pw)
                     if not valid:
-                        st.warning(f"⚠️ {msg}")
+                        st.warning(msg)
                     else:
-                        db = next(get_db())
-                        if crud.get_user_by_email(db, new_email):
-                            st.error("An account with this email already exists.")
-                        else:
+                        try:
                             user_obj = schemas.UserCreate(
                                 email=new_email,
                                 password=new_pw,
                                 name=new_name,
                                 company=company,
                             )
-                            crud.create_user(db, user_obj)
-                            st.success("✅ Account created! You can now login.")
+                        except ValidationError as exc:
+                            st.error(exc.errors()[0].get("msg", "Invalid registration details."))
+                        else:
+                            try:
+                                with database.get_db_session() as db:
+                                    if crud.get_user_by_email(db, user_obj.email):
+                                        st.error("An account with this email already exists.")
+                                    else:
+                                        crud.create_user(db, user_obj)
+                                        st.success("Account created! You can now log in.")
+                            except Exception:
+                                logger.exception("Registration failed unexpectedly")
+                                st.error("Unable to create account right now. Please try again.")
 
 
 # ─────────────────────────────────────────────
 #  Home Page (post-login)
 # ─────────────────────────────────────────────
-def main_app():
+def main_app() -> None:
     user = st.session_state["user"]
+    safe_name = html.escape(str(user.get("name", "")))
+    safe_email = html.escape(str(user.get("email", "")))
+    safe_company = html.escape(str(user.get("company", "") or "No company"))
+    safe_role = html.escape(str(user.get("role", "user")).upper())
 
-    # Sidebar user card
     st.sidebar.markdown(f"""
     <div style="padding:1rem; border-radius:10px; background:rgba(124,58,237,0.12);
                 border:1px solid rgba(124,58,237,0.25); margin-bottom:1rem;">
-        <div style="font-size:1.1rem; font-weight:700; color:#c084fc;">👤 {user['name']}</div>
-        <div style="font-size:0.75rem; color:#64748b; margin-top:0.3rem;">{user['email']}</div>
-        <div style="font-size:0.75rem; color:#94a3b8;">{user.get('company','') or 'No company'}</div>
+        <div style="font-size:1.1rem; font-weight:700; color:#c084fc;">👤 {safe_name}</div>
+        <div style="font-size:0.75rem; color:#94a3b8; margin-top:0.3rem;">{safe_email}</div>
+        <div style="font-size:0.75rem; color:#94a3b8;">{safe_company}</div>
         <div style="margin-top:0.5rem;">
             <span style="background:rgba(16,185,129,0.15); color:#34d399;
                          border-radius:12px; padding:0.15rem 0.6rem; font-size:0.75rem;">
-                ● {user.get('role','user').upper()}
+                ● {safe_role}
             </span>
         </div>
     </div>
@@ -295,30 +288,26 @@ def main_app():
         st.session_state["user"] = None
         st.rerun()
 
-    # Home content
-    st.title("BGAI — Enterprise Predictive Analytics Suite")
+    st.title("BGAI — Business Growth AI")
     st.markdown(
         "Navigate using the **sidebar** to access any module. "
-        "Use **Integrations → Generate Demo Data** to populate the system quickly."
+        "Use **Integrations → Data Simulation** to create clearly labelled synthetic demo data."
     )
 
     st.divider()
 
-    # Live KPI strip from DB
-    db = next(get_db())
-    stats = crud.get_user_stats(db, user["id"])
-    db.close()
+    with database.get_db_session() as db:
+        stats = crud.get_user_stats(db, user["id"])
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("📊 Total Predictions",  stats["total_predictions"])
-    c2.metric("📂 Data Records",       stats["total_data_records"])
-    c3.metric("🔌 Active Integrations", stats["active_integrations"])
-    c4.metric("🎯 Avg Confidence",
-              f"{stats['avg_confidence']*100:.1f}%" if stats["avg_confidence"] else "—")
+    c1.metric("📊 Total Predictions", stats["total_predictions"])
+    c2.metric("📂 Data Records", stats["total_data_records"])
+    c3.metric("🔌 Saved Integrations", stats["active_integrations"])
+    avg_r2 = stats.get("avg_r2_score")
+    c4.metric("🎯 Avg Holdout R²", f"{avg_r2:.3f}" if avg_r2 is not None else "—")
 
     st.divider()
 
-    # Architecture overview cards
     st.markdown("### 🏗️ Platform Modules")
     r1c1, r1c2 = st.columns(2)
 
@@ -327,10 +316,10 @@ def main_app():
         <div style="background:rgba(124,58,237,0.08); border:1px solid rgba(124,58,237,0.2);
                     border-radius:12px; padding:1.2rem; height:100%;">
             <div style="font-size:1.5rem;">📊</div>
-            <div style="font-weight:700; color:#c084fc; margin:0.4rem 0;">Analytics Engine</div>
+            <div style="font-weight:700; color:#c084fc; margin:0.4rem 0;">Analytics</div>
             <div style="color:#94a3b8; font-size:0.88rem;">
-                Multi-chart real-time visualization with Plotly. Pie, area, scatter &amp; heatmap views.
-                Date-range filters and CSV export built-in.
+                Interactive Plotly charts (pie, area, bar, box) with date-range and category
+                filters, summary statistics, and CSV export.
             </div>
         </div>""", unsafe_allow_html=True)
 
@@ -339,10 +328,10 @@ def main_app():
         <div style="background:rgba(79,70,229,0.08); border:1px solid rgba(79,70,229,0.2);
                     border-radius:12px; padding:1.2rem; height:100%;">
             <div style="font-size:1.5rem;">🤖</div>
-            <div style="font-weight:700; color:#818cf8; margin:0.4rem 0;">ML Prediction Layer</div>
+            <div style="font-weight:700; color:#818cf8; margin:0.4rem 0;">ML Predictions</div>
             <div style="color:#94a3b8; font-size:0.88rem;">
-                Linear, Polynomial, Random Forest &amp; Gradient Boosting models.
-                Real R², MAE, RMSE metrics with 5-step confidence-interval forecasts.
+                Linear, Polynomial (Ridge), Random Forest &amp; Gradient Boosting regressors
+                with explicit target selection, chronological holdout metrics, and naïve baselines.
             </div>
         </div>""", unsafe_allow_html=True)
 
@@ -356,8 +345,8 @@ def main_app():
             <div style="font-size:1.5rem;">📂</div>
             <div style="font-weight:700; color:#38bdf8; margin:0.4rem 0;">CRM &amp; Data Layer</div>
             <div style="color:#94a3b8; font-size:0.88rem;">
-                ACID-compliant SQLAlchemy ORM. Structured JSON storage with inline editing,
-                per-record delete, and full CSV export capability.
+                SQLAlchemy ORM persistence with SQLite default (configurable via DATABASE_URL),
+                manual record entry, per-record deletion, and CSV export.
             </div>
         </div>""", unsafe_allow_html=True)
 
@@ -368,22 +357,20 @@ def main_app():
             <div style="font-size:1.5rem;">🔒</div>
             <div style="font-weight:700; color:#34d399; margin:0.4rem 0;">Security &amp; Auth</div>
             <div style="color:#94a3b8; font-size:0.88rem;">
-                PBKDF2-SHA256 password hashing, JWT session tokens, password-strength
-                enforcement, and role-based access control for all routes.
+                PBKDF2-SHA256 password hashing, centralized password strength checks,
+                account-scoped CRUD queries, and JWT utilities for the separate FastAPI service.
             </div>
         </div>""", unsafe_allow_html=True)
 
     st.divider()
-    st.markdown("""
-    <div style="text-align:center; color:#475569; font-size:0.78rem;">
-        BGAI v3.0.0 &nbsp;·&nbsp; Python 3.13 &nbsp;·&nbsp; Streamlit &nbsp;·&nbsp; SQLAlchemy &nbsp;·&nbsp; Scikit-Learn
-        &nbsp;·&nbsp; Architected by Ujjwal Tiwari
-    </div>""", unsafe_allow_html=True)
+    st.markdown(
+        f"<div style='text-align:center; color:#64748b; font-size:0.78rem;'>"
+        f"BGAI v3.1.0 · Python {html.escape(platform.python_version())} · Streamlit · "
+        f"SQLAlchemy · scikit-learn · Maintainer: Ujjwal Tiwari</div>",
+        unsafe_allow_html=True,
+    )
 
 
-# ─────────────────────────────────────────────
-#  Router
-# ─────────────────────────────────────────────
 if st.session_state["authentication_status"]:
     main_app()
 else:
