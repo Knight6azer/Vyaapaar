@@ -7,6 +7,14 @@ __pycache__/
 venv/
 .venv/
 
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+*.bak
+
 # SQLite database — never commit the live DB
 *.db
 *.sqlite
