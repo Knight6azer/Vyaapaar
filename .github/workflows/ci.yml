@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "engineering/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest ruff pip-audit
+
+      - name: Syntax check
+        run: python -m compileall -q BGAI.py pages backend tests
+
+      - name: Lint with Ruff
+        run: ruff check BGAI.py pages backend tests
+
+      - name: Run unit, ML, API, and smoke tests
+        env:
+          BGAI_ENV: development
+          DATABASE_URL: sqlite:///./ci_test.db
+        run: pytest
+
+      - name: Dependency audit (informational on advisories)
+        run: pip-audit -r requirements.txt || true
